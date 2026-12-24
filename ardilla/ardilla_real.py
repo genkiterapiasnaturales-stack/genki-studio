@@ -2,12 +2,14 @@
 OJOS DE ARDILLA, versión realista: usa la placa de video (OpenGL 3.3).
 
     pip install pygame-ce numpy moderngl
-    python ardilla_real.py        (ardilla.py tiene que estar en la misma carpeta)
+    python ardilla_real.py
 
-Todo se genera por código: corteza, hojas, pasto, pelaje. La tecla C cambia la
-calidad; si la compu va lenta, el programa la baja solo.
+Necesita al lado ardilla.py y la carpeta texturas (escaneos CC0 de Poly Haven y
+ambientCG, ver texturas/FUENTES.md). La tecla C cambia la calidad; si la compu
+va lenta, el programa la baja solo.
 """
 import math
+import os
 import random
 import sys
 
@@ -25,6 +27,7 @@ CALIDADES = [("baja", .55, 16000, 12000, 1024, 10, 2),
 SOL = np.array([.52, .44, .73])
 SOL = SOL / np.linalg.norm(SOL)
 LEJOS = 62.0
+CARPETA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "texturas")
 
 # ───────────────────────────── Shaders ─────────────────────────────
 
@@ -102,7 +105,7 @@ void main(){
 
 FS_OBJ = COMUN + LUZ + """
 in vec3 P; in vec3 N; in vec2 U; flat in vec4 C; in vec3 Q; flat in float S;
-uniform sampler2D tCorteza, tHoja, tHelecho, tSuelo; uniform float uCuerpo; uniform float uSomCam;
+uniform sampler2D tSeca, tRoca, tCorteza, tHoja, tHelecho, tSuelo; uniform float uCuerpo; uniform float uSomCam;
 layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
 float cubre(float a){ return clamp((a-.45)/max(fwidth(a),.001)+.5,0.,1.); }
 void main(){
@@ -110,12 +113,12 @@ void main(){
   vec3 V=-normalize(P);
   if(dot(n,V)<0.&&id!=2) n=-n;
   if(id==1){
-    vec4 t=texture(tCorteza,U); vec2 dH=vec2(dFdx(t.a),dFdy(t.a));
+    vec2 ub=U*vec2(.5,.56)+vec2(0.,fract(S*3.7)); vec4 t=texture(tCorteza,ub); t.rgb=pow(t.rgb,vec3(.8)); vec2 dH=vec2(dFdx(t.a),dFdy(t.a));
     alb=pow(t.rgb,vec3(2.2));
     float musgo=smoothstep(.45,.72,fbm(U*vec2(2.,1.3)+S*9.)+.28*smoothstep(1.1,0.,Q.z)+.13*n.y);
-    alb=mix(alb,vec3(.075,.115,.022)*(.6+t.a),musgo*.8);
+    alb=mix(alb,alb*vec3(.75,1.25,.45),musgo*.6);
     alb*=mix(.8,1.2,fract(S*7.));
-    n=relieve(n,P,dH*.028); ao=mix(.35,1.,t.a)*mix(.45,1.,smoothstep(0.,.35,Q.z)); rug=.85;
+    n=relieve(n,P,dH*.035); ao=mix(.3,1.,t.a)*mix(.45,1.,smoothstep(0.,.35,Q.z)); rug=.85;
   } else if(id==2){
     vec4 t=texture(tHoja,U); a=cubre(t.a); alb=pow(t.rgb,vec3(2.2));
     float s=fract(S*13.+C.r);
@@ -129,29 +132,39 @@ void main(){
     else { float v=vn(vec2(atan(Q.y,Q.x)*16.,Q.z*14.));
       alb=mix(vec3(.23,.085,.018),vec3(.42,.19,.05),v)*mix(1.25,.8,smoothstep(.0,.08,Q.z)); rug=.33; }
   } else if(id==4){                // sombrero de hongo
-    vec2 g=vec2(U.x*22.,U.y*7.5+S*9.); vec2 k=floor(g), f=fract(g)-.5-.28*vec2(h21(k)-.5,h21(k+3.)-.5);
-    float v=step(.3,h21(k+5.))*(1.-smoothstep(.17,.23,length(f)*(.8+.7*vn(g*5.)))); n=relieve(n,P,vec2(dFdx(v),dFdy(v))*.0025);
-    alb=mix(vec3(.50,.022,.012),vec3(.8,.74,.62),v); rug=mix(.28,.8,v); tr=.12;
+    float h=clamp((Q.z-.66)/.32,0.,1.), v=fbm(vec2(U.x*14.,h*3.)+S*9.);
+    alb=mix(vec3(.62,.115,.012),vec3(.46,.016,.010),smoothstep(.0,.45,h+v*.35-.12))*(.62+.7*v);
+    float es=sin(U.x*6.283*64.)*smoothstep(.22,.0,h); n=relieve(n,P,vec2(dFdx(es),dFdy(es))*.0008);
+    float mi=vn(Q.xy*90.)*.6+vn(Q.xy*210.)*.4; n=relieve(n,P,vec2(dFdx(mi),dFdy(mi))*.0006); rug=.30+.25*v; tr=.10;
   } else if(id==5){                // tela
     vec2 w=U*420.; float t=.5+.25*(sin(w.x)+sin(w.y)); float ar=fbm(vec2(U.x*5.+S,U.y*9.));
     n=relieve(n,P,vec2(dFdx(ar),dFdy(ar))*.035); alb*=.65+.3*t+.35*ar; rug=.95;
-  } else if(id==6){ alb*=.8+.35*vn(vec2(U.x*70.,U.y*6.)); ao=C.b<.215||C.r<.4? mix(.35,1.,smoothstep(0.,.3,Q.z)) : 1.; rug=.6; tr=.1;
+  } else if(id==6){ float fb=vn(vec2(U.x*110.,U.y*5.))*.6+vn(Q.xy*120.+Q.z*70.)*.4; alb*=.62+.62*fb; n=relieve(n,P,vec2(dFdx(fb),dFdy(fb))*.0015); ao=C.b<.215||C.r<.4? mix(.35,1.,smoothstep(0.,.3,Q.z)) : 1.; rug=.6; tr=.1;
   } else if(id==7){                // pétalo
-    alb*=.55+.6*U.y; alb*=.88+.2*vn(vec2(U.x*24.,U.y*3.)); tr=.8; rug=.6;
+    float ve=vn(vec2((U.x-.5)*34./(.35+U.y),U.y*2.5)), fi=vn(vec2(U.x*90.,U.y*7.));
+    alb*=.62+.45*U.y; alb*=.74+.34*ve+.18*fi; alb*=1.-.25*smoothstep(.05,.0,abs(U.x-.5))*(1.-U.y);
+    if(C.r>.55&&C.g<.1) alb=mix(vec3(.02,.008,.012),alb,smoothstep(.10,.30,U.y+.08*ve));
+    if(C.g>C.r&&C.g>C.b) alb*=mix(1.3,1.,smoothstep(.0,.05,abs(U.x-.5)));
+    n=relieve(n,P,vec2(dFdx(ve),dFdy(ve))*.0015); tr=.75; rug=.55;
   } else if(id==8){
-    vec4 t=texture(tHelecho,U); a=cubre(t.a); alb=pow(t.rgb,vec3(2.2))*mix(.8,1.25,fract(S*5.)); tr=.9; rug=.6;
+    vec4 t=texture(tHelecho,U); a=cubre(t.a); alb=pow(t.rgb,vec3(2.2))*mix(vec3(.62,.66,.6),vec3(1.05,.85,.8),fract(S*5.)); tr=.6; rug=.6;
   } else if(id==9){                // ala de mariposa
     float d=length(U-.5)*2.; if(d>1.) discard;
     float b=smoothstep(.72,.8,d+.12*vn(U*14.)); alb=mix(alb,vec3(.02),b);
     alb=mix(alb,vec3(.8),b*step(.82,vn(U*20.))); tr=.7;
   } else if(id==10){               // piedra o tierra
-    float k=fbm(U*vec2(9.,9.)+S*4.); n=relieve(n,P,vec2(dFdx(k),dFdy(k))*.05);
-    alb*=.5+k; alb=mix(alb,vec3(.07,.12,.02),smoothstep(.45,.7,k+n.z*.25)*C.r*1.6); rug=.9;
+    vec4 q=texture(tRoca,Q.xy*.6+Q.zz*.35+S); float k=q.a; n=relieve(n,P,vec2(dFdx(k),dFdy(k))*.05); if(C.r>.2){ alb=pow(q.rgb,vec3(2.2))*2.; }
+    if(C.r<=.2) alb*=.5+k; rug=.9;
   } else if(id==11){               // hoja seca suelta
-    vec4 t=texture(tHoja,U*.25); a=1.; float d=abs(U.x-.5)*2.; float w=sqrt(max(0.,1.-pow(abs(U.y*2.-1.),1.7)));
-    if(d>w*(.86+.14*sin(U.y*34.))) discard;
-    alb=mix(vec3(.30,.13,.035),vec3(.46,.27,.06),fract(S*11.))*(.7+.5*vn(U*12.)); alb*=1.-.4*smoothstep(.06,.0,d);
+    float i=floor(fract(S*11.)*8.); vec2 q=vec2((mod(i,4.)+.5+(U.x-.5)*.58)/4.,(floor(i/4.)+U.y)/2.);
+    vec4 t=texture(tSeca,q); a=1.; if(t.a<.5) discard; alb=pow(t.rgb,vec3(2.2))*mix(.6,1.15,fract(S*37.));
+    float l=dot(t.rgb,vec3(.33)); n=relieve(n,P,vec2(dFdx(l),dFdy(l))*.004);
     tr=.6; rug=.7;
+  } else if(id==13){               // centro de flor: botoncitos en espiral
+    vec2 g=vec2(U.x*34.,U.y*20.); g.x+=.5*mod(floor(g.y),2.); vec2 f=fract(g)-.5; float e=1.-dot(f,f)*3.;
+    alb*=.45+.75*max(e,0.); n=relieve(n,P,vec2(dFdx(e),dFdy(e))*.0012); rug=.7;
+  } else if(id==14){               // láminas del hongo
+    float e=abs(fract(U.x*90.)-.5)*2.; alb*=.35+.75*e; ao=.45+.4*e; n=relieve(n,P,vec2(dFdx(e),dFdy(e))*.004); tr=.35; rug=.8;
   } else if(id==12){ rug=.28; }    // brillante: nariz, uñas, bigotes
   if(a<.02) discard;
   float som=uCuerpo>.5? uSomCam : sombra(P,n);
@@ -215,7 +228,7 @@ void main(){
 }"""
 
 FS_PASTO = COMUN + LUZ + """
-in vec3 P; in vec3 N; in vec2 U; flat in vec2 T;
+in vec3 P; in vec3 N; in vec2 U; flat in vec2 T; uniform sampler2D tHierba;
 layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
 void main(){
   vec3 n=normalize(N); if(dot(n,P)>0.) n=-n;
@@ -223,6 +236,7 @@ void main(){
   vec3 alb=mix(vec3(.035,.075,.012),mix(vec3(.10,.19,.025),vec3(.19,.24,.045),r),U.y);
   alb=mix(alb,vec3(.34,.26,.10),step(.9,fract(T.x*57.))*.8);
   alb*=1.-.28*smoothstep(.25,.0,abs(U.x)); alb*=.93+.12*sin(U.x*26.);
+  vec3 bt=texture(tHierba,vec2((floor(fract(T.x*17.)*4.)+.5+U.x*.44)/4.,1.-U.y*.95)).rgb; alb*=clamp(pow(bt,vec3(2.2))*vec3(9.,5.5,14.),.35,2.2);
   float s=sombra(P,vec3(0,0,1));
   vec3 c=iluminar(alb,normalize(n+vec3(0,0,.55)),P,.5,.9*U.y+.1,mix(.22,1.,U.y),s);
   o0=vec4(niebla(c,P),1.); o1=vec4(length(P)*.01,0,0,1);
@@ -463,39 +477,96 @@ def malla_bellota():
 
 
 def malla_hongo():
-    m = Malla()
-    m.torno([(.16, 0), (.13, .06), (.10, .25), (.085, .62), (.08, .7)], (.36, .31, .22, 6))
-    m.torno([(.09, .56), (.17, .5), (.18, .49), (.09, .6)], (.52, .48, .38, 6))
-    m.torno([(.08, .68), (.25, .66), (.44, .635), (.47, .64)], (.45, .40, .30, 7), 36)
-    m.torno([(.47, .64), (.475, .67), (.44, .76), (.34, .87), (.2, .955), (.07, .995), (.001, 1.)],
-            (.5, .02, .01, 4), 36)
+    """Amanita muscaria: láminas, anillo caído y verrugas en relieve."""
+    g, m = np.random.default_rng(8), Malla()
+    b = np.linspace(0, 2 * np.pi, 73)
+
+    def giro(perfil, col, onda=0.0, cae=0.0):
+        p = np.asarray(perfil, float)
+        w = np.sin(b * 3 + 1) * .6 + np.sin(b * 7) * .3 + np.sin(b * 13 + 2) * .2
+        t = np.linspace(0, 1, len(p))[:, None]
+        R = p[:, :1] * (1 + onda * w * t)
+        Z = p[:, 1:] - cae * t * (.5 + .5 * np.sin(b * 5))
+        m.grilla(np.stack([R * np.cos(b), R * np.sin(b), Z + 0 * R], 2), col)
+    crema = (.42, .37, .26)
+    giro([(.02, 0), (.13, .015), (.155, .07), (.14, .12), (.118, .125), (.122, .15), (.105, .165),
+          (.098, .3), (.088, .5), (.08, .74)], (*crema, 6), .03)
+    giro([(.082, .60), (.12, .585), (.165, .545), (.18, .50), (.172, .495), (.12, .57), (.08, .58)],
+         (.50, .45, .32, 6), .07, .035)
+    giro([(.08, .74), (.18, .70), (.32, .665), (.43, .66), (.462, .672)], (.46, .41, .30, 14))
+    a = np.linspace(0, np.pi / 2, 22)
+    cap = np.stack([.475 * np.cos(a) ** .82, .675 + .305 * np.sin(a) ** 1.05], 1)
+    giro(np.vstack([[(.462, .665), (.474, .668)], cap[:-1], [(.001, .98)]]), (.5, .02, .01, 4), .0)
+    for i in range(70):                  # verrugas repartidas en espiral
+        t = (i + .5) / 70
+        an, f = i * 2.39996 + g.normal(0, .12), math.acos(1 - t * .93)
+        an2 = math.pi / 2 - f
+        rr, z = .475 * math.cos(an2) ** .82, .675 + .305 * math.sin(an2) ** 1.05
+        k = g.uniform(.010, .025) * (1.15 - .45 * t)
+        A, B = np.meshgrid(np.linspace(.05, 3.09, 7), np.linspace(0, 2 * np.pi, 10), indexing="ij")
+        q = 1 + .22 * np.sin(B * 3 + g.uniform(0, 6)) + .12 * np.sin(B * 5 + A * 3)
+        E = np.stack([np.sin(A) * np.cos(B) * q, np.sin(A) * np.sin(B) * q, .5 * np.cos(A)], 2) * k
+        n = np.array([math.cos(an) * math.cos(an2 * .9), math.sin(an) * math.cos(an2 * .9), math.sin(an2 * .9) + .15])
+        n /= np.linalg.norm(n)
+        x = np.cross(n, [0, .1, 1])
+        x /= np.linalg.norm(x)
+        E = E @ np.array([x, np.cross(n, x), n])
+        m.grilla(E + (rr * math.cos(an), rr * math.sin(an), z), (.58, .52, .38, 6))
     return m
 
 
-def malla_flor(c, petalos):
-    m = Malla()
-    s = np.linspace(0, 1, 7)
-    m.tubo(np.stack([.05 * np.sin(s * 2), 0 * s, s * .94], 1), .011 + 0 * s, (.06, .14, .025, 0), 6)
-    q = np.array([.05 * math.sin(2), 0, .94])
-    for capa in range(2):
-        for i in range(petalos):
-            a = (i + capa * .5) * 2 * math.pi / petalos
-            t, w = np.linspace(0, 1, 8), np.linspace(-1, 1, 7)
-            T, W = np.meshgrid(t, w, indexing="ij")
-            an = .058 * np.sqrt(np.clip(np.sin(np.pi * (T * .86 + .07)), 0, 1)) * (7 / petalos)
-            rr = .02 + .16 * T * (1 - .15 * capa)
-            z = .05 * T - .055 * T ** 3 * (1 - capa * .7) + .02 * W * W + .012 * capa
-            P = np.stack([rr * math.cos(a) - W * an * math.sin(a),
-                          rr * math.sin(a) + W * an * math.cos(a), z], 2) + q
+def malla_flor(tipo):
+    """Amapola (roja), hepática (azul) o margarita (blanca)."""
+    g, m = np.random.default_rng(len(tipo)), Malla()
+    s = np.linspace(0, 1, 10)
+    m.tubo(np.stack([.06 * np.sin(s * 2.2), .02 * np.sin(s * 4), s * .92], 1), .0095 - .002 * s,
+           (.075, .14, .03, 0), 8)
+    q = np.array([.06 * math.sin(2.2), .02 * math.sin(4), .92])
+    if tipo == "roja":                   # largo, ancho, pétalos por capa, capas, copa, arruga
+        c, largo, an, n, capas, copa, arr = (.60, .025, .012), .19, .145, 3, 2, .115, .017
+    elif tipo == "azul":
+        c, largo, an, n, capas, copa, arr = (.13, .13, .62), .15, .058, 8, 1, .045, .004
+    else:
+        c, largo, an, n, capas, copa, arr = (.66, .65, .60), .17, .021, 21, 1, .012, .003
+    for capa in range(capas):
+        for i in range(n):
+            a = (i + capa * .5) * 2 * math.pi / n + g.normal(0, .05)
+            T, W = np.meshgrid(np.linspace(0, 1, 13), np.linspace(-1, 1, 11), indexing="ij")
+            if tipo == "roja":
+                w = an * np.clip(np.sin(np.pi * (.08 + .74 * T)), 0, 1) ** .7
+            else:
+                w = an * np.clip(np.sin(np.pi * (.12 + .82 * T)), 0, 1) ** .5
+            l = largo * g.uniform(.9, 1.06)
+            f = g.uniform(0, 6)
+            rr = .012 + l * T * (1 - .16 * W * W * T)
+            z = (copa * T ** 1.5 * g.uniform(.75, 1.2) + (.25 if tipo == "roja" else .5) * w * W * W
+                 + arr * T * T * (np.sin(W * 7 + f) + .6 * np.sin(W * 13 + T * 5 + f)) - .03 * T ** 4
+                 + .004 * capa)
+            P = np.stack([rr * math.cos(a) - W * w * math.sin(a),
+                          rr * math.sin(a) + W * w * math.cos(a), z], 2) + q
             m.grilla(P, (*c, 7), np.stack([W * .5 + .5, T], 2), False)
-    m.elipse(q + [0, 0, .02], (.042, .042, .026), (.55, .32, .02, 5), 8, 12)
-    for i in range(3):                   # hojas del tallo
-        a, z = i * 2.3, .15 + .16 * i
-        T, W = np.meshgrid(np.linspace(0, 1, 7), np.linspace(-1, 1, 5), indexing="ij")
-        an, rr = .042 * np.sin(np.pi * np.clip(T, .02, .99)) ** .8, .26 * T
-        P = np.stack([rr * math.cos(a) - W * an * math.sin(a), rr * math.sin(a) + W * an * math.cos(a),
-                      z + .14 * T - .16 * T * T + .02 * abs(W)], 2)
-        m.grilla(P, (.07, .17, .03, 7), np.stack([W * .5 + .5, T], 2), False)
+    m.elipse(q + [0, 0, -.012], (.040, .040, .024) if tipo == "blanca" else (.02, .02, .018),
+             (.07, .13, .03, 5), 10, 18)      # cáliz
+    if tipo == "blanca":
+        m.elipse(q + [0, 0, .012], (.047, .047, .024), (.58, .33, .02, 13), 14, 24)
+    else:
+        m.elipse(q + [0, 0, .022], (.021, .021, .026), (.10, .14, .04, 13), 10, 14)
+        for i in range(44):              # estambres
+            a, l = i * 2.4, g.uniform(.03, .052)
+            d = np.array([math.cos(a) * .8, math.sin(a) * .8, 1.0]) * l
+            polen = (.03, .015, .03) if tipo == "roja" else (.55, .55, .6)
+            p0 = q + np.array([math.cos(a), math.sin(a), 0]) * .014
+            m.tubo([p0, p0 + d * .6, p0 + d], [.0011, .0009, .0008], (*polen, 0), 4)
+            m.elipse(p0 + d, (.0032, .0032, .0046), (*polen, 0), 5, 6)
+    for i in range(5):                   # hojas del tallo, más grandes abajo
+        a, z0 = i * 2.4, .04 + .11 * i
+        T, W = np.meshgrid(np.linspace(0, 1, 11), np.linspace(-1, 1, 7), indexing="ij")
+        e = 1 - i * .13
+        w = .040 * e * np.sin(np.pi * np.clip(T, .02, .985)) ** .8 * (1 + .22 * np.sin(T * 26))
+        rr = .27 * e * T
+        P = np.stack([rr * math.cos(a) - W * w * math.sin(a), rr * math.sin(a) + W * w * math.cos(a),
+                      z0 + e * (.17 * T - .2 * T * T) + .35 * w * np.abs(W)], 2)
+        m.grilla(P, (.075, .15, .035, 7), np.stack([W * .5 + .5, T], 2), False)
     return m
 
 
@@ -547,10 +618,11 @@ def partes_humano():
     b.grilla(suela, (.02, .018, .016, 12))
     d["bota"] = b
     c = np.linspace(0, 1, 14)
-    rx = np.interp(c, [0, .12, .4, .75, .9, 1], [.15, .165, .15, .19, .16, .06])
+    rx = np.interp(c, [0, .12, .4, .7, .82, .92, 1], [.15, .16, .15, .178, .165, .115, .055])
     d["torso"] = Malla().tubo(np.stack([.0 * c, 0 * c, c * .56], 1), rx, camp, 26, (1, 1), .68)
     d["torso"].tubo([(0, 0, .55), (.01, 0, .68)], [.052, .05], piel, 14)
     d["brazo"] = Malla().tubo(z * .3, .062 - .014 * s, camp, 16)
+    d["brazo"].elipse((0, 0, -.004), (.063, .063, .058), camp, 12, 16)     # hombro
     d["antebrazo"] = Malla().tubo(z * .27, .049 - .011 * s, camp, 16)
     ma = Malla().elipse((0, 0, -.06), (.034, .022, .055), piel, 12, 14)
     for i in range(4):
@@ -570,6 +642,16 @@ def partes_humano():
 
 # ───────────────────────────── Texturas ─────────────────────────────
 
+def foto(nombre):
+    """Lee una textura escaneada; '_a' guarda la transparencia o la altura."""
+    ruta = os.path.join(CARPETA, nombre)
+    a = pygame.surfarray.array3d(pygame.image.load(ruta + ".jpg")).transpose(1, 0, 2)
+    if os.path.exists(ruta + "_a.jpg"):
+        h = pygame.surfarray.array3d(pygame.image.load(ruta + "_a.jpg")).transpose(1, 0, 2)[..., :1]
+        a = np.concatenate([a, h], 2)
+    return a[::-1] if nombre == "corteza" else a
+
+
 def forma_hoja(cx, cy, l, w, a, lob=0.0):
     t = np.linspace(0, 1, 26)
     an = w * np.sin(np.pi * t ** .85) ** .8 * (1 + lob * np.sin(t * 25))
@@ -578,46 +660,12 @@ def forma_hoja(cx, cy, l, w, a, lob=0.0):
     return np.stack([cx + x * c - y * s, cy + x * s + y * c], 1)
 
 
-def pintar_hoja(sup, cx, cy, l, w, a, c, lob=0.0):
-    pygame.draw.polygon(sup, c, forma_hoja(cx, cy, l, w, a, lob))
-    osc, cla = [int(v * .78) for v in c[:3]], [min(255, int(v * 1.25)) for v in c[:3]]
-    fx, fy = math.cos(a), math.sin(a)
-    for i in range(1, 8):
-        t = i / 8.5
-        an = w * math.sin(math.pi * t ** .85) * .85
-        for q in (-1, 1):
-            p = (cx + fx * l * t, cy + fy * l * t)
-            f = (p[0] + fx * l * .09 - q * fy * an, p[1] + fy * l * .09 + q * fx * an)
-            pygame.draw.aaline(sup, osc, p, f)
-    pygame.draw.line(sup, cla, (cx, cy), (cx + fx * l * .95, cy + fy * l * .95), max(1, int(w * .07)))
-
-
 def con_alfa(sup, fondo):
     """RGBA listo para mipmaps: sin halo oscuro en los bordes."""
     a = np.concatenate([pygame.surfarray.array3d(sup),
                         pygame.surfarray.array_alpha(sup)[..., None]], 2).transpose(1, 0, 2).copy()
     a[a[..., 3] < 8, :3] = fondo
     return a
-
-
-def tex_hojas(r):
-    s = pygame.Surface((1024, 1024), pygame.SRCALPHA)
-    pygame.draw.line(s, (92, 72, 44), (512, 1020), (512, 150), 7)
-    for i in range(13):
-        t = i / 12
-        y, q = 930 - 760 * t, 1 if i % 2 else -1
-        a = -math.pi / 2 + q * r.uniform(.6, 1.15) * (1 - .6 * t)
-        l = r.uniform(270, 380) * (1 - .4 * t)
-        fx, fy = math.cos(a), math.sin(a)
-        pygame.draw.line(s, (92, 76, 44), (512, y), (512 + fx * l, y + fy * l), 4)
-        for k in range(6):
-            u = .3 + .7 * k / 5
-            g = r.uniform(.72, 1.2)
-            h = r.uniform(125, 175)
-            pintar_hoja(s, 512 + fx * l * u, y + fy * l * u, h, h * .25,
-                        a + (0 if k == 5 else (1 if k % 2 else -1) * r.uniform(.5, 1.1)),
-                        [int(v * g) for v in (84, 122, 40)], .1)
-    return con_alfa(s, (76, 110, 38))
 
 
 def tex_helecho(r):
@@ -632,74 +680,6 @@ def tex_helecho(r):
             pygame.draw.polygon(s, c, forma_hoja(256, y, l, 9.5 - 4 * t, a, .4))
             pygame.draw.aaline(s, (60, 98, 32), (256, y), (256 + l * math.cos(a) * .9, y + l * math.sin(a) * .9))
     return con_alfa(s, (70, 116, 38))
-
-
-def tex_corteza(g):
-    n = 1024
-    I, J = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")    # I: altura, J: contorno
-    tur = (ruido(n, 6, g) - .5) * 90 + (ruido(n, 20, g) - .5) * 34
-    j = (J + tur).astype(int) % n
-
-    def fibra(cel_v, cel_u):
-        a = g.random((cel_v, cel_u))
-        u, v = np.arange(n) * cel_u / n, np.arange(n) * cel_v / n
-        iu, iv = u.astype(int), v.astype(int)
-        tu, tv = u - iu, (v - iv)[:, None]
-        tu, tv = tu * tu * (3 - 2 * tu), tv * tv * (3 - 2 * tv)
-        f = a[:, iu] * (1 - tu) + a[:, (iu + 1) % cel_u] * tu
-        return f[iv] * (1 - tv) + f[(iv + 1) % cel_v] * tv
-
-    c1 = np.abs(2 * fibra(4, 13) - 1)[I, j]
-    c2 = np.abs(2 * fibra(11, 26) - 1)[I, j]
-    placas = np.clip(np.minimum(c1 * 2.6, c2 * 3.2 + .22), 0, 1) ** .7
-    fino = fibra(40, 170)[I, j] * .6 + ruido(n, 256, g) * .4
-    h = np.clip(placas * .78 + fino * .26 * (.4 + placas) - .04, 0, 1)
-    tono = ruido(n, 9, g)[..., None]
-    c = np.array([46, 33, 24.]) * (1 - h[..., None]) + (np.array([138, 116, 94.]) * tono
-                                                       + np.array([116, 92, 68.]) * (1 - tono)) * h[..., None]
-    liq = np.clip((ruido(n, 22, g) * .6 + ruido(n, 80, g) * .4 - .6) * 9, 0, .6)[..., None] * placas[..., None]
-    c = c * (1 - liq) + np.array([150, 158, 128.]) * liq
-    return np.concatenate([c, h[..., None] * 255], 2).clip(0, 255).astype("u1")
-
-
-def tex_suelo(r, g):
-    """Hojarasca: miles de hojas y ramitas apiladas; el alfa guarda la altura."""
-    n = 2048
-    k = (ruido(n, 60, g) * .5 + ruido(n, 200, g) * .5)[..., None]
-    s = pygame.Surface((n, n))
-    pygame.surfarray.blit_array(s, (np.array([44, 31, 20.]) + k * np.array([52, 40, 28.])).astype("u1"))
-    h = pygame.Surface((n, n))
-    pygame.surfarray.blit_array(h, np.repeat(k * 60, 3, 2).astype("u1"))
-    tonos = [(134, 86, 44), (112, 70, 38), (158, 110, 56), (92, 62, 40), (146, 96, 60), (122, 98, 58), (170, 124, 50)]
-    for i in range(4200):
-        x, y, a = r.uniform(0, n), r.uniform(0, n), r.uniform(0, 6.28)
-        prof = i / 4200
-        osc = .42 + .6 * prof
-        if r.random() < .2:
-            l, c = r.uniform(30, 120), [int(v * osc) for v in (104, 80, 58)]
-            tipo = None
-        else:
-            l, w, lob = r.uniform(42, 78), r.uniform(11, 18), r.choice([0, .15, .3])
-            c, tipo = [int(v * osc * r.uniform(.85, 1.15)) for v in r.choice(tonos)], 1
-        z = int(50 + 170 * prof)
-        for ox in (-n, 0, n):
-            for oy in (-n, 0, n):
-                X, Y = x + ox, y + oy
-                if not (-130 < X < n + 130 and -130 < Y < n + 130):
-                    continue
-                if tipo:
-                    pygame.draw.polygon(h, (z // 3,) * 3, forma_hoja(X + 3, Y + 3, l, w + 1, a, lob))
-                    pygame.draw.polygon(s, [v // 3 for v in c], forma_hoja(X + 3, Y + 3, l, w + 1, a, lob))
-                    pintar_hoja(s, X, Y, l, w, a, c, lob)
-                    pygame.draw.polygon(h, (z,) * 3, forma_hoja(X, Y, l, w, a, lob))
-                else:
-                    f = (X + l * math.cos(a), Y + l * math.sin(a))
-                    pygame.draw.line(s, [v // 2 for v in c], (X + 2, Y + 2), (f[0] + 2, f[1] + 2), 5)
-                    pygame.draw.line(s, c, (X, Y), f, 3)
-                    pygame.draw.line(h, (min(255, z + 30),) * 3, (X, Y), f, 3)
-    grano = (.85 + .3 * ruido(n, 256, g))[..., None]
-    col = pygame.surfarray.array3d(s) * grano
-    return np.concatenate([col, pygame.surfarray.array3d(h)[..., :1]], 2).clip(0, 255).astype("u1")
 
 
 def tex_musgo(g):
@@ -760,7 +740,7 @@ class Motor:
         self.ctx, self.j = ctx, j
         r, g = random.Random(5), np.random.default_rng(5)
         self.progs = {}
-        aviso("Tejiendo la corteza...")
+        aviso("Cargando la corteza...")
         self.obj = self.prog("obj", VS_OBJ, FS_OBJ)
         self.som = self.prog("som", VS_OBJ, FS_SOMBRA)
         self.pasto = self.prog("pasto", VS_PASTO, FS_PASTO)
@@ -770,10 +750,10 @@ class Motor:
         for n, f in (("cielo", FS_CIELO), ("brillo", FS_BRILLO), ("rayos", FS_RAYOS),
                      ("final", FS_FINAL), ("capa", FS_CAPA)):
             self.prog(n, VS_PLENO, f)
-        self.tex = {"tCorteza": self.textura(tex_corteza(g))}
+        self.tex = {"tCorteza": self.textura(foto("corteza")), "tSeca": self.textura(foto("seca")), "tRoca": self.textura(foto("roca")), "tHierba": self.textura(foto("hierba"))}
         aviso("Juntando hojarasca...")
-        self.tex.update(tHoja=self.textura(tex_hojas(r)), tHelecho=self.textura(tex_helecho(r)),
-                        tSuelo=self.textura(tex_suelo(r, g)), tMusgo=self.textura(tex_musgo(g)),
+        self.tex.update(tHoja=self.textura(foto("hoja")), tHelecho=self.textura(tex_helecho(r)),
+                        tSuelo=self.textura(foto("suelo")), tMusgo=self.textura(tex_musgo(g)),
                         tMapa=self.textura(self.mapa(g)))
         for n in ("tHoja", "tHelecho"):
             self.tex[n].repeat_x = self.tex[n].repeat_y = False
@@ -791,9 +771,9 @@ class Motor:
             self.cargar(("copa", i), c)
         self.cargar("bellota", malla_bellota())
         self.cargar("hongo", malla_hongo())
-        self.cargar("roja", malla_flor((.62, .02, .02), 7))
-        self.cargar("azul", malla_flor((.10, .12, .72), 9))
-        self.cargar("blanca", malla_flor((.80, .78, .72), 11))
+        self.cargar("roja", malla_flor("roja"))
+        self.cargar("azul", malla_flor("azul"))
+        self.cargar("blanca", malla_flor("blanca"))
         for i in range(2):
             self.cargar(("helecho", i), malla_helecho(i))
         for i in range(3):
@@ -849,8 +829,8 @@ class Motor:
         for _ in range(420):
             self.piedras.append((r.uniform(0, L), r.uniform(0, L), .025 + .2 * r.random() ** 4,
                                  r.uniform(0, 6), r.random(), r.randrange(3)))
-        for _ in range(3600):
-            self.caidas.append((r.uniform(0, L), r.uniform(0, L), r.uniform(.04, .085), r.uniform(0, 6), r.random()))
+        for _ in range(55000):
+            self.caidas.append((r.uniform(0, L), r.uniform(0, L), r.uniform(.045, .095), r.uniform(0, 6), r.random()))
         self.arr = {
             "helechos": np.array(self.helechos), "piedras": np.array(self.piedras),
             "caidas": np.array(self.caidas),
@@ -1071,7 +1051,7 @@ class Motor:
             self.humano(h, sombra)
         if sombra:
             return
-        d, f = self.cerca(self.arr["caidas"], 9)
+        d, f = self.cerca(self.arr["caidas"], (3.5, 5, 6.5)[self.calidad])
         self.lote("hojita", self.instancias(d, z + .012, f[:, 2], f[:, 3], f[:, 4]))
         ho = np.array(j.hojas)
         d, f = self.cerca(ho, 14)
@@ -1117,7 +1097,7 @@ class Motor:
         pieza("cabeza", mat(giro_y(-.08), (.045, 0, cad + .6)))
         for q in (-1, 1):
             a = -.45 * q * math.sin(h["f"])
-            hom = np.array([.02, q * .2, cad + .46])
+            hom = np.array([.01, q * .178, cad + .435])
             cod = hom + [.3 * math.sin(a), 0, -.3 * math.cos(a)]
             pieza("brazo", mat(giro_y(a), hom))
             pieza("antebrazo", mat(giro_y(a + .35), cod))
@@ -1202,7 +1182,7 @@ class Motor:
         comun = dict(uSol=tuple(SOL), uCam=(self.cx, self.cy), uCz=cz, uT=j.t, uLuz=b(LZ),
                      uSombraPx=float(self.sp), uViento=1.0, uCuerpo=0.0, uTam=1.0)
         unidad = {}
-        for i, (n, t) in enumerate(self.tex.items()):
+        for i, (n, t) in zip((0, 1, 2, 3, 4, 5, 6, 14, 15), self.tex.items()):
             t.use(i)
             unidad[n] = i
         unidad["tSombra"] = 7
@@ -1346,6 +1326,9 @@ def abrir():
 
 
 def main():
+    if not os.path.exists(os.path.join(CARPETA, "corteza.jpg")):
+        print("Falta la carpeta 'texturas': tiene que estar junto a ardilla_real.py")
+        return 1
     pygame.init()
     pygame.display.set_caption("Ojos de ardilla: preparando el bosque...")
     try:
